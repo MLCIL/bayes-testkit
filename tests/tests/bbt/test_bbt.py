@@ -106,6 +106,43 @@ class TestHyperPriors:
         assert set(model.beta_ranking) == {"model_a", "model_b", "model_c"}
 
 
+class TestSumToZero:
+    """``sum_to_zero`` centres the abilities without changing their differences.
+
+    The likelihood only sees ``beta_i - beta_j``; the constraint removes the common
+    shift (identifiability). ``ZeroSumNormal(sigma)`` keeps the prior on every
+    difference at variance ``2 sigma^2``, so pairwise results must not move.
+    """
+
+    @staticmethod
+    def _fit(mock_data, sum_to_zero: bool):
+        return BBTTest(absolute_tie_threshold=0.01, sum_to_zero=sum_to_zero).fit(
+            mock_data, dataset_col="dataset", draws=500, tune=500, chains=2, random_seed=1,
+        )
+
+    def test_draws_sum_to_zero(self, mock_data):
+        """Every posterior draw of beta sums to zero."""
+        beta = self._fit(mock_data, True).idata_.posterior["beta"].to_numpy()
+        np.testing.assert_allclose(beta.sum(axis=-1), 0.0, atol=1e-8)
+
+    def test_unconstrained_model_is_kept(self, mock_data):
+        """``sum_to_zero=False`` is the earlier, unconstrained model."""
+        from btk.tests.bbt.model import _build_bbt_model
+
+        kwargs = dict(player1=[0, 0, 1], player2=[1, 2, 2], win1=[6, 2, 9], win2=[13, 19, 8],
+                      ties=None, hyp="log_normal", scale=0.5, use_davidson=False)
+        free = _build_bbt_model(**kwargs, sum_to_zero=False)
+        zero = _build_bbt_model(**kwargs, sum_to_zero=True)
+        assert type(free["beta"].owner.op).__name__ != type(zero["beta"].owner.op).__name__
+        assert "beta_zerosum__" in {v.name for v in zero.value_vars}
+
+    def test_pairwise_probabilities_unchanged(self, mock_data):
+        """P(i beats j) agrees with the unconstrained fit within Monte Carlo error."""
+        table = lambda m: m.posterior_table(rope_value=(0.45, 0.55), round_ndigits=None).set_index("pair")  # noqa: E731
+        zero, free = table(self._fit(mock_data, True)), table(self._fit(mock_data, False))
+        np.testing.assert_allclose(zero["mean"], free.loc[zero.index, "mean"], atol=0.03)
+
+
 class TestDavidsonLikelihood:
     """Davidson's ``pwin`` and ``ptie`` share one total: all matches played.
 
@@ -768,7 +805,8 @@ class TestBBTTestInitialization:
         assert model._absolute_tie_threshold is None
         assert model._tie_solver == "add"
         assert model._hyper_prior == "log_normal"
-        assert model._scale == 1.0
+        assert model._scale == 0.5
+        assert model._sum_to_zero
         assert model._maximize
         assert not model.fitted
 

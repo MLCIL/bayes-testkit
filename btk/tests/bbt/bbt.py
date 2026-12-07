@@ -99,12 +99,22 @@ class BBTTest(BaseBayesianTest):
         log-normal of [1]_, Eq. (2), or the half-normal / half-Cauchy alternatives
         discussed in sec. 4.1.
 
-    scale: float, default 1.0
-        The scale parameter for the hyper prior distribution.
+    scale: float, default 0.5
+        The scale parameter for the hyper prior distribution. The default 0.5 is the
+        log-normal of [1]_, Eq. (2): ``sigma ~ LogNormal(0, 0.5)``.
 
     maximize: bool, default True
         Whether higher scores indicate better performance (e.g. accuracy/f1). If using a metric where the goal is to
         minimize the score (e.g. RMSE) set this to False.
+
+    sum_to_zero: bool, default True
+        Constrain the abilities to sum to zero, ``sum_i beta_i = 0``, for identifiability:
+        the likelihood depends on differences ``beta_i - beta_j`` only, so a common shift of
+        all abilities is otherwise fixed by the prior alone. ``beta`` is then a
+        ``ZeroSumNormal(sigma)``, which keeps the prior on every difference at
+        ``Var(beta_i - beta_j) = 2 sigma^2``, as with independent ``Normal(0, sigma)`` abilities.
+        Pairwise probabilities are unchanged in expectation; the ``beta`` values are centred.
+        ``False`` gives the unconstrained model of earlier versions.
 
     Attributes
     ----------
@@ -149,9 +159,10 @@ class BBTTest(BaseBayesianTest):
         tie_solver: TieSolverType = "add",
         hyper_prior: HyperPriorType = "log_normal",
         maximize: bool = True,
-        scale: float = 1.0,
+        scale: float = 0.5,
         local_rope_effect_size: float | None = None,
         absolute_tie_threshold: float | None = None,
+        sum_to_zero: bool = True,
     ):
         if local_rope_value is not None:
             warnings.warn(
@@ -169,6 +180,7 @@ class BBTTest(BaseBayesianTest):
         self._hyper_prior = hyper_prior
         self._maximize = maximize
         self._scale = scale
+        self._sum_to_zero = sum_to_zero
         self._fitted = False
 
     def _resolve_tie_rules(self) -> tuple[float | None, float | None]:
@@ -258,6 +270,7 @@ class BBTTest(BaseBayesianTest):
             use_davidson=self._use_davidson,
             hyper_prior=self._hyper_prior,
             scale=self._scale,
+            sum_to_zero=self._sum_to_zero,
             **pymc_kwargs,
         )
         # Expose the posterior through the shared ``idata_`` endpoint as well;
@@ -1014,7 +1027,8 @@ class BBTTest(BaseBayesianTest):
         **kwargs
             Additional keyword arguments passed to the underlying plotting
             function: ``bar_y_spacing``, ``xlabel_spacing``,
-            ``draw_equivalence_lines_to_axis`` and ``interpretation_note``.
+            ``draw_equivalence_lines_to_axis``, ``interpretation_note``,
+            ``fontsize``, ``label_rotation`` and ``connector_kwargs``.
             The note under the diagram spells out the reading rule that joins
             models with a bar; pass ``interpretation_note=""`` to drop it.
 
