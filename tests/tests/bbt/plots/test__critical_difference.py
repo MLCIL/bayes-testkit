@@ -110,3 +110,58 @@ class TestPlotCDDDiagram:
         finally:
             plt.close(fig)
         assert isinstance(result_ax, plt.Axes)
+
+
+class TestAssignBarPositionPacking:
+    """Bars are packed into the minimum number of rows."""
+
+    def test_order_independent_minimum_rows(self) -> None:
+        """Input order must not inflate the number of rows."""
+        # Two disjoint pairs given interleaved: first-fit in input order would
+        # open a third row for (7, 9) after (0, 2) and (3, 8) take rows 0 and 1.
+        bars = [(3, 8), (0, 2), (10, 12), (4, 6)]
+        positions = assign_bar_position(bars, min_distance=0)
+        assert max(positions) + 1 == 2
+        for i in range(len(bars)):
+            for j in range(i + 1, len(bars)):
+                (s1, e1), (s2, e2) = bars[i], bars[j]
+                if positions[i] == positions[j]:
+                    assert e1 < s2 or e2 < s1
+
+
+class TestPlotCDDDiagramLayout:
+    """Model names fit inside the figure without ``bbox_inches="tight"``."""
+
+    def test_labels_inside_figure(self) -> None:
+        names = [f"model_with_a_long_name_{i}" for i in range(12)]
+        models_df = pd.DataFrame({"model": names, "pos": range(1, len(names) + 1)})
+        fig, ax = plt.subplots(figsize=(6.9, 3.0))
+        fig.subplots_adjust(left=0.01, right=0.99, top=0.99, bottom=0.01)
+        try:
+            _plot_cdd_diagram(
+                models_df=models_df,
+                bars=[(1, 4), (3, 8)],
+                bars_positions=[0, 1],
+                ax=ax,
+                fontsize=7,
+            )
+            renderer = fig.canvas.get_renderer()
+            fig_box = fig.bbox
+            for text in ax.texts:
+                if text.get_text() in names:
+                    box = text.get_window_extent(renderer)
+                    assert box.y1 <= fig_box.y1 + 1
+                    assert box.x1 <= fig_box.x1 + 1
+        finally:
+            plt.close(fig)
+
+    def test_rank_numbers(self) -> None:
+        """Rank 1, the multiples of the spacing and the last rank are printed."""
+        models_df = pd.DataFrame({"model": list("ABCDEFGHIJKL"), "pos": range(1, 13)})
+        fig, ax = plt.subplots()
+        try:
+            _plot_cdd_diagram(models_df=models_df, bars=[], bars_positions=[], ax=ax)
+            numbers = {t.get_text() for t in ax.texts if t.get_text().isdigit()}
+        finally:
+            plt.close(fig)
+        assert numbers == {"1", "5", "10", "12"}

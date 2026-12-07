@@ -93,18 +93,22 @@ def get_bars_for_cdd(
 def assign_bar_position(
     bars: list[tuple[int, int]], min_distance: int = 1
 ) -> list[int]:
-    """Order the bars vertically to minimize the size of the plot."""
+    """Order the bars vertically to minimize the size of the plot.
+
+    Bars are packed left to right by their start (first-fit on intervals sorted
+    by their left end), which uses the minimum possible number of rows. The
+    returned row ids follow the order of ``bars``.
+    """
     if len(bars) == 0:
         return []
 
-    indexed_bars = [
+    indexed_bars = sorted(
         (
-            i,
-            start - min_distance,
-            end + min_distance,
-        )  # add min distance to the bar sizes
-        for i, (start, end) in enumerate(bars)
-    ]
+            (i, start - min_distance, end + min_distance)  # add min distance
+            for i, (start, end) in enumerate(bars)
+        ),
+        key=lambda bar: (bar[1], bar[2]),
+    )
 
     rows: list[tuple[int, int]] = []
     rows_assignments = [0] * len(indexed_bars)
@@ -127,6 +131,36 @@ def assign_bar_position(
     return rows_assignments
 
 
+def _fit_limit_to_texts(
+    ax: plt.Axes, texts: list, axis: str, anchor_limit: float
+) -> float:
+    """Upper axis limit that keeps every text inside the axes.
+
+    Text is sized in points, so its extent in data units depends on the limit
+    being chosen. For a text anchored at ``a`` with display extent ``p`` pixels
+    beyond the anchor, an axes of ``S`` pixels and a fixed lower limit ``L``,
+    the upper limit ``U`` must satisfy ``a + p * (U - L) / S <= U``, i.e.
+    ``U >= (a - p * L / S) / (1 - p / S)``. Falls back to ``anchor_limit`` when
+    the axes is too small to hold the text, leaving it to overflow.
+    """
+    fig = ax.figure
+    get_renderer = getattr(fig.canvas, "get_renderer", None)
+    renderer = get_renderer() if get_renderer is not None else fig._get_renderer()
+    axes_box = ax.get_window_extent(renderer)
+    size = axes_box.height if axis == "y" else axes_box.width
+    lower = ax.get_ylim()[0] if axis == "y" else ax.get_xlim()[0]
+    limit = anchor_limit
+    for text in texts:
+        box = text.get_window_extent(renderer)
+        anchor_x, anchor_y = ax.transData.transform(text.get_position())
+        extent = box.y1 - anchor_y if axis == "y" else box.x1 - anchor_x
+        anchor = text.get_position()[1 if axis == "y" else 0]
+        if extent <= 0 or extent >= size:
+            continue
+        limit = max(limit, (anchor - extent * lower / size) / (1 - extent / size))
+    return limit
+
+
 def _plot_cdd_diagram(
     models_df: pd.DataFrame,
     bars: list[tuple[int, int]],
@@ -136,18 +170,24 @@ def _plot_cdd_diagram(
     xlabel_spacing: int = 5,
     draw_equivalence_lines_to_axis: bool = True,
     interpretation_note: str | None = None,
+    fontsize: float = 8,
+    label_rotation: float = 45,
+    connector_kwargs: dict | None = None,
 ) -> plt.Axes:
     """Plot a critical difference diagram."""
     if ax is None:
         _, ax = plt.subplots()
 
     n_models = len(models_df)
+    connector_style = {"color": "black", "linewidth": 0.5}
+    connector_style.update(connector_kwargs or {})
 
     # Ruler at the top
     ruler_y = 0
     ax.hlines(ruler_y, 0.5, n_models + 0.5, color="black", linewidth=2)
 
     # Add ticks for each model
+    labels = []
     for _, row in models_df.iterrows():
         pos = row["pos"]
         name = row["model"]
@@ -155,14 +195,17 @@ def _plot_cdd_diagram(
         inv_pos = n_models - pos + 1
 
         ax.vlines(inv_pos, ruler_y, ruler_y + 0.15, color="black", linewidth=1.2)
-        ax.text(
-            inv_pos,
-            ruler_y + 0.2,
-            name,
-            ha="left",
-            va="bottom",
-            fontsize=8,
-            rotation=45,
+        labels.append(
+            ax.text(
+                inv_pos,
+                ruler_y + 0.2,
+                name,
+                ha="left",
+                va="bottom",
+                fontsize=fontsize,
+                rotation=label_rotation,
+                rotation_mode="anchor",
+            )
         )
 
     if len(bars) == 0:
@@ -177,52 +220,50 @@ def _plot_cdd_diagram(
             inv_min = n_models - max_pos + 1
             inv_max = n_models - min_pos + 1
 
-            ax.hlines(bar_y, inv_min, inv_max, color="black", linewidth=2.5)
+            ax.hlines(bar_y, inv_min, inv_max, color="black", linewidth=2.5, zorder=3)
 
             if draw_equivalence_lines_to_axis:
-                ax.vlines(inv_min, bar_y, -0.25, color="black", linewidth=0.5)
-                ax.vlines(inv_max, bar_y, -0.25, color="black", linewidth=0.5)
+                ax.vlines(inv_min, bar_y, -0.25, zorder=2, **connector_style)
+                ax.vlines(inv_max, bar_y, -0.25, zorder=2, **connector_style)
             else:
                 ax.vlines(inv_min, bar_y, bar_y + 0.05, color="black", linewidth=1.5)
                 ax.vlines(inv_max, bar_y, bar_y + 0.05, color="black", linewidth=1.5)
 
-    # Add rank numbers - first and last manually
-    ax.text(
-        1,
-        ruler_y - 0.1,
-        str(n_models),
-        ha="center",
-        va="top",
-        fontsize=8,
-        fontweight="bold",
+    # Rank numbers: 1, the multiples of ``xlabel_spacing`` and the last rank
+    ranks = sorted(
+        {1, n_models} | set(range(xlabel_spacing, n_models, xlabel_spacing))
     )
-    ax.text(
-        n_models,
-        ruler_y - 0.1,
-        "1",
-        ha="center",
-        va="top",
-        fontsize=8,
-        fontweight="bold",
-    )
-
-    for i in range(xlabel_spacing + 1, n_models, xlabel_spacing):
+    for i in ranks:
+        if i == n_models - 1:
+            continue  # would collide with the last rank
         inv_pos = n_models - i + 1
-        ax.text(inv_pos, ruler_y - 0.1, str(i), ha="center", va="top", fontsize=8)
+        ax.text(
+            inv_pos,
+            ruler_y - 0.1,
+            str(i),
+            ha="center",
+            va="top",
+            fontsize=fontsize,
+            fontweight="bold" if i in (1, n_models) else "normal",
+        )
 
     # Clip axes
     min_bar_y = ruler_y - 0.4 - max_bar_pos * bar_y_spacing
     ax.set_xlim(0, n_models + 1)
-    ax.set_ylim(min_bar_y - (0.45 if interpretation_note else 0.3), 2.5)
+    ax.set_ylim(min_bar_y - (0.45 if interpretation_note else 0.3), ruler_y + 0.25)
     ax.axis("off")
 
-    # Legend
+    # Direction of the ruler, at its two ends
+    hint_y = min_bar_y - 0.1
+    ax.text(0.5, hint_y, "← worse", fontsize=fontsize, style="italic", va="top")
     ax.text(
-        0.5,
-        min_bar_y - 0.1,
-        "\u2190 worse                                    better \u2192",
-        fontsize=8,
+        n_models + 0.5,
+        hint_y,
+        "better →",
+        fontsize=fontsize,
         style="italic",
+        ha="right",
+        va="top",
     )
 
     # Reading rule behind the equivalence bars
@@ -231,8 +272,14 @@ def _plot_cdd_diagram(
             0.5,
             min_bar_y - 0.27,
             interpretation_note,
-            fontsize=7,
+            fontsize=fontsize - 1,
+            va="top",
         )
+
+    # Make room for the rotated model names inside the axes, so the figure
+    # does not depend on ``bbox_inches="tight"`` to show them.
+    ax.set_ylim(top=_fit_limit_to_texts(ax, labels, "y", ruler_y + 0.25))
+    ax.set_xlim(right=_fit_limit_to_texts(ax, labels, "x", n_models + 1))
 
     return ax
 
@@ -246,6 +293,9 @@ def plot_cdd_diagram(
     xlabel_spacing: int = 5,
     draw_equivalence_lines_to_axis: bool = True,
     interpretation_note: str | None = None,
+    fontsize: float = 8,
+    label_rotation: float = 45,
+    connector_kwargs: dict | None = None,
 ) -> plt.Axes:
     """Plot a critical difference diagram.
 
@@ -263,7 +313,8 @@ def plot_cdd_diagram(
     bar_y_spacing : float, optional
         Vertical spacing between equivalence bars. Default is 0.12.
     xlabel_spacing : int, optional
-        Spacing between x-axis labels. Default is 5.
+        Rank numbers are printed under the ruler for rank 1, the last rank and
+        every multiple of this value. Default is 5.
     draw_equivalence_lines_to_axis : bool, optional
         Whether to draw equivalence lines to extend equivalence bars up to the axis.
         If False, equivalence bars will not have vertical lines connecting them to
@@ -272,6 +323,15 @@ def plot_cdd_diagram(
         Line drawn under the diagram spelling out the rule that joins models
         with a bar. Defaults to :func:`describe_interpretation` applied to
         ``interpretation_col``; pass ``""`` to draw nothing.
+    fontsize : float, optional
+        Font size of the model names, rank numbers and direction hint, in
+        points. The interpretation note is drawn one point smaller. Default is 8.
+    label_rotation : float, optional
+        Rotation of the model names, in degrees. Default is 45.
+    connector_kwargs : dict | None, optional
+        Style of the thin lines joining each equivalence bar to the ruler,
+        passed to ``Axes.vlines`` (e.g. ``{"color": "0.6", "linestyle": ":"}``).
+        Defaults to black lines of width 0.5.
     """
     if ax is not None and not isinstance(ax, plt.Axes):
         raise ValueError("ax must be a matplotlib Axes object or None.")
@@ -291,4 +351,7 @@ def plot_cdd_diagram(
         xlabel_spacing=xlabel_spacing,
         draw_equivalence_lines_to_axis=draw_equivalence_lines_to_axis,
         interpretation_note=interpretation_note,
+        fontsize=fontsize,
+        label_rotation=label_rotation,
+        connector_kwargs=connector_kwargs,
     )

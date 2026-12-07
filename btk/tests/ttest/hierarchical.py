@@ -17,8 +17,8 @@ from btk.tests.common import (
 )
 
 from ._stats import SummaryResult, resolve_fold_structure, resolve_rho
-from ._types import ALL_TTEST_COLUMNS, HIERARCHICAL_PLOT_KINDS
-from .model import _sample_hierarchical
+from ._types import ALL_TTEST_COLUMNS, HIERARCHICAL_PLOT_KINDS, PARAMETRIZATIONS
+from .model import _build_hierarchical_model, _sample_hierarchical
 from .plots import (
     plot_hierarchical_forest,
     plot_hierarchical_ppc,
@@ -83,6 +83,14 @@ class HierarchicalTTest(BaseBayesianTest):
         unbounded metric, widen it; :meth:`fit` raises rather than silently sampling
         under a prior that excludes the observed data.
 
+    parametrization: str, default "centered"
+        How the per-dataset means are sampled. ``centered`` follows Eq. 13 literally;
+        ``non_centered`` samples ``mu_i = mu_0 + sigma_0 * z_i`` with
+        ``z_i ~ t(0, 1, nu)``. Both define the same model, but when the datasets
+        agree closely (small ``sigma_0``) the centered form has a funnel-shaped
+        posterior that NUTS cannot explore without divergences; switch to
+        ``non_centered`` when :meth:`diagnostics` reports them.
+
     Attributes
     ----------
     fitted: bool
@@ -137,9 +145,12 @@ class HierarchicalTTest(BaseBayesianTest):
         rope: float | tuple[float, float] = 0.01,
         maximize: bool = True,
         mu0_bound: float = 1.0,
+        parametrization: str = "centered",
     ):
         if mu0_bound <= 0:
             raise ValueError(f"mu0_bound must be positive, got {mu0_bound}.")
+        validate_string(parametrization, PARAMETRIZATIONS, "parametrization")
+        self._parametrization = parametrization
         self._rope = rope
         self._dof_prior = "hierarchical"
         self._maximize = maximize
@@ -224,14 +235,19 @@ class HierarchicalTTest(BaseBayesianTest):
                 "'mu0_bound' to the constructor."
             )
 
+        # Everything needed to rebuild the PyMC model without re-sampling; the
+        # model itself does not pickle, see ``__getstate__``.
+        self._model_kwargs = {
+            "x": x,
+            "rho": self._rho_used,
+            "dof_prior": self._dof_prior,
+            "mu0_bound": mu0_bound,
+            "sigma_0_upper": sigma_0_upper,
+            "sigma_i_upper": sigma_i_upper,
+            "parametrization": self._parametrization,
+        }
         self._idata, self._pymc_model = _sample_hierarchical(
-            x=x,
-            rho=self._rho_used,
-            dof_prior=self._dof_prior,
-            mu0_bound=mu0_bound,
-            sigma_0_upper=sigma_0_upper,
-            sigma_i_upper=sigma_i_upper,
-            **pymc_kwargs,
+            **self._model_kwargs, **pymc_kwargs
         )
 
         self._fitted = True
@@ -292,12 +308,29 @@ class HierarchicalTTest(BaseBayesianTest):
             records.append(row)
         return pd.DataFrame.from_records(records)
 
+    def __getstate__(self) -> dict:
+        """Pickle without the PyMC model, which holds unpicklable compiled functions.
+
+        The posterior draws are kept, so a fitted test can be saved and reloaded
+        without re-sampling; the model is rebuilt on demand by
+        :meth:`_get_pymc_model` for the posterior predictive check.
+        """
+        state = self.__dict__.copy()
+        state["_pymc_model"] = None
+        return state
+
+    def _get_pymc_model(self):
+        """The fitted PyMC model, rebuilt from the fit inputs after unpickling."""
+        if getattr(self, "_pymc_model", None) is None:
+            self._pymc_model = _build_hierarchical_model(**self._model_kwargs)
+        return self._pymc_model
+
     def _replicate_observations(self, random_seed: int | None) -> np.ndarray:
         """Replay the observed folds through the model, as ``(draws, datasets, folds)``."""
         import pymc as pm
 
         self._check_if_fitted()
-        with self._pymc_model:
+        with self._get_pymc_model():
             ppc = pm.sample_posterior_predictive(
                 self.idata_,
                 var_names=["obs"],

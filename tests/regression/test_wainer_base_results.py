@@ -273,7 +273,7 @@ class TestPosteriorTable:
             table=win_table,
             use_davidson=False,
             hyper_prior="log_normal",
-            scale=1.0,
+            scale=0.5,  # Wainer (2023), Eq. (2): sigma ~ LogNormal(0, 0.5)
             draws=4000,
             tune=2000,
             chains=4,

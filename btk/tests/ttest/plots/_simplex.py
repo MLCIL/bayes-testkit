@@ -108,6 +108,7 @@ def plot_hierarchical_simplex(
         extent=(0.0, 1.0, 0.0, height),
         cmap=_DENSITY_CMAP if cmap is None else cmap,
         linewidths=0.2,
+        zorder=2,
         **kwargs,
     )
     # Cells straddling an edge would otherwise poke out of the simplex.
@@ -116,9 +117,12 @@ def plot_hierarchical_simplex(
     )
     hexes.set_clip_path(clip)
 
-    # Triangle edges.
+    # Triangle edges, drawn under the density. Draws with one theta near zero sit
+    # exactly on an edge, so the cells holding the most extreme posterior mass are
+    # cut in half by the clip path; an outline on top would hide the other half.
+    # Underneath, the outer half of the line still marks the simplex boundary.
     triangle = np.vstack([_V_LEFT, _V_RIGHT, _V_ROPE, _V_LEFT])
-    ax.plot(triangle[:, 0], triangle[:, 1], color="#ff7f0e", linewidth=1.5)
+    ax.plot(triangle[:, 0], triangle[:, 1], color="#ff7f0e", linewidth=1.5, zorder=1)
 
     # Region boundaries: medians from the centroid to each edge midpoint. These
     # are the level curves theta_i = theta_j that delimit "region i wins".
@@ -129,6 +133,7 @@ def plot_hierarchical_simplex(
             [_CENTROID[1], midpoint[1]],
             color="#ff7f0e",
             linewidth=0.8,
+            zorder=3,
         )
 
     # Vertex labels: theta_right -> left model (better), theta_left -> right model.
@@ -136,7 +141,7 @@ def plot_hierarchical_simplex(
     ax.text(*_V_LEFT, f"\n{right_model} better", ha="center", va="top", fontsize=9)
     ax.text(
         *_V_ROPE,
-        f"rope\n[{rope_band[0]:.3g}, {rope_band[1]:.3g}]\n",
+        f"ROPE\n[{rope_band[0]:.3g}, {rope_band[1]:.3g}]\n",
         ha="center",
         va="bottom",
         fontsize=9,
@@ -196,7 +201,7 @@ def plot_hierarchical_forest(
         _, ax = plt.subplots()
 
     y = np.arange(len(dataset_names))
-    ax.axvspan(rope_band[0], rope_band[1], color="#ff7f0e", alpha=0.12, label="rope")
+    ax.axvspan(rope_band[0], rope_band[1], color="#ff7f0e", alpha=0.12, label="ROPE")
     ax.axvline(0.0, color="grey", linewidth=0.8, linestyle=":")
 
     ax.hlines(y, shrunk_hdi_low, shrunk_hdi_high, color="#1f77b4", linewidth=1.5)

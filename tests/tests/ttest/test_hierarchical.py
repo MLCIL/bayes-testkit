@@ -327,6 +327,14 @@ class TestPlots:
         assert len(ax.figure.axes) == 1
         plt.close("all")
 
+    def test_simplex_outline_under_density(self, fitted_hierarchical):
+        """The outline must not hide the edge cells, which hold the most extreme draws."""
+        ax = fitted_hierarchical.plot(kind="simplex", colorbar=False)
+        hexes = ax.collections[0]
+        outline = next(line for line in ax.lines if len(line.get_xdata()) == 4)
+        assert hexes.get_zorder() > outline.get_zorder()
+        plt.close("all")
+
     def test_forest_returns_axes(self, fitted_hierarchical):
         """Test that the forest plot returns a matplotlib Axes."""
         ax = fitted_hierarchical.plot(kind="forest")
@@ -403,3 +411,48 @@ class TestDiagnosticsAndPPC:
         assert isinstance(ax, plt.Axes)
         assert len(ax.get_yticklabels()) == len(fitted_hierarchical._dataset_names)
         plt.close("all")
+
+
+class TestParametrization:
+    """The non-centered form is the same model as the centered one."""
+
+    def test_invalid_parametrization(self):
+        """Unknown parametrizations are rejected at construction."""
+        with pytest.raises(ValueError):
+            HierarchicalTTest(parametrization="nope")
+
+    def test_non_centered_matches_centered(self, multi_dataset, fitted_hierarchical):
+        """Both forms recover the same population mean and per-dataset means."""
+        non_centered = HierarchicalTTest(rope=0.01, parametrization="non_centered").fit(
+            multi_dataset,
+            dataset_col="dataset",
+            fold_col="fold",
+            draws=200,
+            tune=200,
+            chains=2,
+            random_seed=42,
+            progressbar=False,
+        )
+        assert "z_i" in non_centered.idata_.posterior
+        centered_est = fitted_hierarchical.decision_table(round_ndigits=None)["estimate"].item()
+        non_centered_est = non_centered.decision_table(round_ndigits=None)["estimate"].item()
+        assert non_centered_est == pytest.approx(centered_est, abs=0.01)
+        shrunk = non_centered.per_dataset_table(round_ndigits=None)["shrunk_mean"]
+        ref = fitted_hierarchical.per_dataset_table(round_ndigits=None)["shrunk_mean"]
+        np.testing.assert_allclose(shrunk, ref, atol=0.01)
+
+
+class TestPickle:
+    """A fitted test survives a pickle round trip without re-sampling."""
+
+    def test_round_trip(self, fitted_hierarchical):
+        import pickle
+
+        restored = pickle.loads(pickle.dumps(fitted_hierarchical))
+        pd.testing.assert_frame_equal(
+            restored.decision_table(round_ndigits=None),
+            fitted_hierarchical.decision_table(round_ndigits=None),
+        )
+        # The posterior predictive check needs the PyMC model, rebuilt on demand
+        expected = fitted_hierarchical.posterior_predictive_check(random_seed=0)
+        pd.testing.assert_frame_equal(restored.posterior_predictive_check(random_seed=0), expected)
