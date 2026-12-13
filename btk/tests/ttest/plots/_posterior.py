@@ -74,7 +74,7 @@ def plot_correlated_posterior(
 
     # ROPE band
     ax.axvline(lo, color="#ff7f0e", linewidth=1.5)
-    ax.axvline(hi, color="#ff7f0e", linewidth=1.5, label="rope")
+    ax.axvline(hi, color="#ff7f0e", linewidth=1.5, label="ROPE")
     ax.axvspan(lo, hi, color="#ff7f0e", alpha=0.10)
 
     # HDI marker along the baseline
@@ -117,7 +117,7 @@ def _plot_hdi_fan(
         ax.plot([prob], [low], marker="_", color="#1f77b4")
         ax.plot([prob], [high], marker="_", color="#1f77b4")
 
-    ax.axhspan(lo, hi, color="#ff7f0e", alpha=0.12, label="rope")
+    ax.axhspan(lo, hi, color="#ff7f0e", alpha=0.12, label="ROPE")
     ax.axhline(0.0, color="grey", linewidth=0.8, linestyle=":")
     ax.set_xlabel("probability")
     ax.set_ylabel("HDI")

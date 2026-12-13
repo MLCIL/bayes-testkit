@@ -42,6 +42,7 @@ def _build_hierarchical_model(
     mu0_bound: float,
     sigma_0_upper: float,
     sigma_i_upper: float,
+    parametrization: str = "centered",
 ) -> pm.Model:
     """Build the PyMC hierarchical correlated t-test model.
 
@@ -64,6 +65,10 @@ def _build_hierarchical_model(
     sigma_i_upper : float
         Upper bound of the uniform prior on the per-dataset ``sigma_i``
         (Eq. 14; the paper uses ``1000 * mean_i(sigma_hat_i)``).
+    parametrization : str
+        ``centered`` samples ``mu_i ~ t(mu_0, sigma_0, nu)`` directly (Eq. 13);
+        ``non_centered`` samples ``z_i ~ t(0, 1, nu)`` and sets
+        ``mu_i = mu_0 + sigma_0 * z_i``. The two define the same model.
 
     Returns
     -------
@@ -91,7 +96,11 @@ def _build_hierarchical_model(
             nu = pm.Gamma("nu", alpha=g_alpha, beta=g_beta)
 
         # Eq. (13): per-dataset mean differences, shrunk towards mu_0.
-        mu_i = pm.StudentT("mu_i", nu=nu, mu=mu_0, sigma=sigma_0, shape=q)
+        if parametrization == "non_centered":
+            z_i = pm.StudentT("z_i", nu=nu, mu=0.0, sigma=1.0, shape=q)
+            mu_i = pm.Deterministic("mu_i", mu_0 + sigma_0 * z_i)
+        else:
+            mu_i = pm.StudentT("mu_i", nu=nu, mu=mu_0, sigma=sigma_0, shape=q)
 
         # Eq. (14): per-dataset standard deviations.
         sigma_i = pm.Uniform("sigma_i", lower=0.0, upper=sigma_i_upper, shape=q)
@@ -112,6 +121,7 @@ def _sample_hierarchical(
     mu0_bound: float,
     sigma_0_upper: float,
     sigma_i_upper: float,
+    parametrization: str = "centered",
     **kwargs,
 ) -> tuple[az.InferenceData, pm.Model]:
     """Build and sample the hierarchical model.
@@ -126,6 +136,7 @@ def _sample_hierarchical(
         mu0_bound=mu0_bound,
         sigma_0_upper=sigma_0_upper,
         sigma_i_upper=sigma_i_upper,
+        parametrization=parametrization,
     )
     idata_kwargs = {"log_likelihood": True, **kwargs.pop("idata_kwargs", {})}
     with model:

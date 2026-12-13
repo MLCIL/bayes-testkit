@@ -15,6 +15,7 @@ def _build_bbt_model(
     hyp: str,
     scale: float,
     use_davidson: bool,
+    sum_to_zero: bool = False,
 ):
     """
     Build a PyMC version of the Bradley-Terry-Thurstone model.
@@ -28,6 +29,7 @@ def _build_bbt_model(
         hyp: The hyperprior for the sigma parameter.
         scale: The scale for the hyperprior.
         use_davidson: Whether to use the Davidson extension for ties.
+        sum_to_zero: Constrain the abilities to sum to zero (``ZeroSumNormal``).
 
     Returns
     -------
@@ -55,8 +57,13 @@ def _build_bbt_model(
         # Hyperprior for sigma
         sigma = _get_distribution_for_prior(hyp, scale=scale)
 
-        # Abilities for each player
-        beta = pm.Normal("beta", mu=0, sigma=sigma, shape=K)
+        # Abilities for each player. With the sum-to-zero constraint the common
+        # shift, which the likelihood cannot see, is removed; ZeroSumNormal keeps
+        # Var(beta_i - beta_j) = 2 sigma^2, the same prior on every difference.
+        if sum_to_zero:
+            beta = pm.ZeroSumNormal("beta", sigma=sigma, shape=K)
+        else:
+            beta = pm.Normal("beta", mu=0, sigma=sigma, shape=K)
 
         # Player strengths
         w = pt.exp(beta)
@@ -105,6 +112,7 @@ def _mcmcbbt_pymc(
     use_davidson: bool,
     hyper_prior: str,
     scale: float,
+    sum_to_zero: bool = False,
     **kwargs,
 ) -> tuple[az.InferenceData, pm.Model]:
     """Build and sample the BBT model.
@@ -128,6 +136,7 @@ def _mcmcbbt_pymc(
         hyp=hyper_prior,
         scale=scale,
         use_davidson=use_davidson,
+        sum_to_zero=sum_to_zero,
     )
 
     # Keep the pointwise log-likelihood so that az.waic / az.loo work on the

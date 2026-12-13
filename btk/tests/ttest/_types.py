@@ -12,6 +12,11 @@ types.
 # recommended default.
 DOF_PRIORS = ("hierarchical", "kruschke", "juarez_steel")
 
+# Parametrization of the per-dataset means of the hierarchical model. Both encode
+# the same model; ``non_centered`` samples ``mu_i = mu_0 + sigma_0 * z_i`` with
+# ``z_i ~ t(nu)``, which avoids the funnel NUTS hits when ``sigma_0`` is small.
+PARAMETRIZATIONS = ("centered", "non_centered")
+
 # Role-level skeleton of ``decision_table`` (fixed across tests) plus the
 # probability columns each t-test appends. ``comparison``/``estimate``/
 # ``hdi_low``/``hdi_high``/``decision`` are the common ground; ``p_left``/
