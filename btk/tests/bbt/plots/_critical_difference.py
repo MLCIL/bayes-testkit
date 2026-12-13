@@ -230,9 +230,7 @@ def _plot_cdd_diagram(
                 ax.vlines(inv_max, bar_y, bar_y + 0.05, color="black", linewidth=1.5)
 
     # Rank numbers: 1, the multiples of ``xlabel_spacing`` and the last rank
-    ranks = sorted(
-        {1, n_models} | set(range(xlabel_spacing, n_models, xlabel_spacing))
-    )
+    ranks = sorted({1, n_models} | set(range(xlabel_spacing, n_models, xlabel_spacing)))
     for i in ranks:
         if i == n_models - 1:
             continue  # would collide with the last rank

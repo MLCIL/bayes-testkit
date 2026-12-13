@@ -434,8 +434,12 @@ class TestParametrization:
             progressbar=False,
         )
         assert "z_i" in non_centered.idata_.posterior
-        centered_est = fitted_hierarchical.decision_table(round_ndigits=None)["estimate"].item()
-        non_centered_est = non_centered.decision_table(round_ndigits=None)["estimate"].item()
+        centered_est = fitted_hierarchical.decision_table(round_ndigits=None)[
+            "estimate"
+        ].item()
+        non_centered_est = non_centered.decision_table(round_ndigits=None)[
+            "estimate"
+        ].item()
         assert non_centered_est == pytest.approx(centered_est, abs=0.01)
         shrunk = non_centered.per_dataset_table(round_ndigits=None)["shrunk_mean"]
         ref = fitted_hierarchical.per_dataset_table(round_ndigits=None)["shrunk_mean"]
@@ -446,6 +450,7 @@ class TestPickle:
     """A fitted test survives a pickle round trip without re-sampling."""
 
     def test_round_trip(self, fitted_hierarchical):
+        """Unpickled test reproduces tables and the predictive check."""
         import pickle
 
         restored = pickle.loads(pickle.dumps(fitted_hierarchical))
@@ -455,4 +460,6 @@ class TestPickle:
         )
         # The posterior predictive check needs the PyMC model, rebuilt on demand
         expected = fitted_hierarchical.posterior_predictive_check(random_seed=0)
-        pd.testing.assert_frame_equal(restored.posterior_predictive_check(random_seed=0), expected)
+        pd.testing.assert_frame_equal(
+            restored.posterior_predictive_check(random_seed=0), expected
+        )

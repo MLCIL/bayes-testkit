@@ -117,7 +117,12 @@ class TestSumToZero:
     @staticmethod
     def _fit(mock_data, sum_to_zero: bool):
         return BBTTest(absolute_tie_threshold=0.01, sum_to_zero=sum_to_zero).fit(
-            mock_data, dataset_col="dataset", draws=500, tune=500, chains=2, random_seed=1,
+            mock_data,
+            dataset_col="dataset",
+            draws=500,
+            tune=500,
+            chains=2,
+            random_seed=1,
         )
 
     def test_draws_sum_to_zero(self, mock_data):
@@ -125,22 +130,39 @@ class TestSumToZero:
         beta = self._fit(mock_data, True).idata_.posterior["beta"].to_numpy()
         np.testing.assert_allclose(beta.sum(axis=-1), 0.0, atol=1e-8)
 
-    def test_unconstrained_model_is_kept(self, mock_data):
+    def test_unconstrained_model_is_kept(self):
         """``sum_to_zero=False`` is the earlier, unconstrained model."""
         from btk.tests.bbt.model import _build_bbt_model
 
-        kwargs = dict(player1=[0, 0, 1], player2=[1, 2, 2], win1=[6, 2, 9], win2=[13, 19, 8],
-                      ties=None, hyp="log_normal", scale=0.5, use_davidson=False)
+        kwargs = dict(
+            player1=[0, 0, 1],
+            player2=[1, 2, 2],
+            win1=[6, 2, 9],
+            win2=[13, 19, 8],
+            ties=None,
+            hyp="log_normal",
+            scale=0.5,
+            use_davidson=False,
+        )
         free = _build_bbt_model(**kwargs, sum_to_zero=False)
         zero = _build_bbt_model(**kwargs, sum_to_zero=True)
-        assert type(free["beta"].owner.op).__name__ != type(zero["beta"].owner.op).__name__
+        assert (
+            type(free["beta"].owner.op).__name__ != type(zero["beta"].owner.op).__name__
+        )
         assert "beta_zerosum__" in {v.name for v in zero.value_vars}
 
     def test_pairwise_probabilities_unchanged(self, mock_data):
         """P(i beats j) agrees with the unconstrained fit within Monte Carlo error."""
-        table = lambda m: m.posterior_table(rope_value=(0.45, 0.55), round_ndigits=None).set_index("pair")  # noqa: E731
-        zero, free = table(self._fit(mock_data, True)), table(self._fit(mock_data, False))
-        np.testing.assert_allclose(zero["mean"], free.loc[zero.index, "mean"], atol=0.03)
+        table = lambda m: m.posterior_table(
+            rope_value=(0.45, 0.55), round_ndigits=None
+        ).set_index("pair")
+        zero, free = (
+            table(self._fit(mock_data, True)),
+            table(self._fit(mock_data, False)),
+        )
+        np.testing.assert_allclose(
+            zero["mean"], free.loc[zero.index, "mean"], atol=0.03
+        )
 
 
 class TestDavidsonLikelihood:

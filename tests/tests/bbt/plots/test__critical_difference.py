@@ -133,6 +133,7 @@ class TestPlotCDDDiagramLayout:
     """Model names fit inside the figure without ``bbox_inches="tight"``."""
 
     def test_labels_inside_figure(self) -> None:
+        """Long model names stay within the figure bounds."""
         names = [f"model_with_a_long_name_{i}" for i in range(12)]
         models_df = pd.DataFrame({"model": names, "pos": range(1, len(names) + 1)})
         fig, ax = plt.subplots(figsize=(6.9, 3.0))
