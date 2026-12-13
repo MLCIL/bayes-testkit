@@ -320,7 +320,7 @@ class HierarchicalTTest(BaseBayesianTest):
         return state
 
     def _get_pymc_model(self):
-        """The fitted PyMC model, rebuilt from the fit inputs after unpickling."""
+        """Return fitted PyMC model, rebuilt from the fit inputs after unpickling."""
         if getattr(self, "_pymc_model", None) is None:
             self._pymc_model = _build_hierarchical_model(**self._model_kwargs)
         return self._pymc_model
